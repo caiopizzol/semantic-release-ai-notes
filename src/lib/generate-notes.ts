@@ -1,7 +1,14 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { GenerateNotesContext, PluginConfig } from "../types.js";
+import {
+	AGENT_DENIED_READS,
+	AGENT_PERMISSION_MODE,
+	AGENT_TOOLS,
+	buildAgentEnv,
+} from "./agent-access.js";
 import { describeAgentFailure } from "./agent-failure.js";
+import { getReleaseEvidence } from "./evidence.js";
 import { generateFallbackNotes } from "./fallback.js";
 import {
 	filterCommitsByScope,
@@ -71,6 +78,12 @@ export async function generateNotes(
 		style: pluginConfig.style,
 		scope,
 		packagePath,
+		evidence: getReleaseEvidence({
+			from: lastRelease.gitHead,
+			to: nextRelease.gitHead,
+			paths: scope?.paths,
+			repoRoot,
+		}),
 	});
 
 	try {
@@ -80,13 +93,14 @@ export async function generateNotes(
 		const agentQuery = query({
 			prompt,
 			options: {
-				allowedTools: ["Read", "Glob", "Grep", "Bash"],
-				disallowedTools: ["Write", "Edit", "NotebookEdit"],
+				tools: AGENT_TOOLS,
+				disallowedTools: AGENT_DENIED_READS,
+				permissionMode: AGENT_PERMISSION_MODE,
+				settingSources: [],
+				env: buildAgentEnv(process.env),
 				cwd: repoRoot,
 				model: pluginConfig.model || "claude-haiku-4-5",
 				maxTurns: pluginConfig.maxTurns || 15,
-				permissionMode: "bypassPermissions",
-				allowDangerouslySkipPermissions: true,
 				systemPrompt: SYSTEM_PROMPT,
 				outputFormat: {
 					type: "json_schema",

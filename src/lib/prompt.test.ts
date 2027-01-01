@@ -80,9 +80,21 @@ describe("buildPrompt", () => {
 		expect(result).toContain("Detailed description");
 	});
 
-	test("includes git diff instruction", () => {
-		const result = prompt();
-		expect(result).toContain("git diff --stat aaa1111...bbb2222");
+	test("includes the changed files and diff", () => {
+		const result = prompt({
+			evidence: { files: "src/a.ts | 2 +-", patch: "-old\n+new" },
+		});
+		expect(result).toContain("## Changed files\n\nsrc/a.ts | 2 +-");
+		expect(result).toContain("<diff>\n-old\n+new\n</diff>");
+	});
+
+	test("lists repository files for a first release", () => {
+		const result = prompt({
+			lastRelease: { version: "", gitTag: "", gitHead: "" },
+			evidence: { files: "src/a.ts", patch: "" },
+		});
+		expect(result).toContain("## Files in the repository\n\nsrc/a.ts");
+		expect(result).not.toContain("<diff>");
 	});
 
 	test("includes brand content when provided", () => {
@@ -126,9 +138,9 @@ describe("buildPrompt", () => {
 
 ## Instructions
 
-Run \`git diff --stat aaa1111...bbb2222\` to see which files changed.
+Start from the changed files and diff below, when present. Long diffs are shortened.
 Then read the most important changed files to understand what was actually done.
-Use the commit hashes above to guide your exploration — but do not include them in the output.
+Do not include commit hashes in the output.
 
 ## Style
 
@@ -149,9 +161,6 @@ Keep descriptions brief — one sentence per change.`);
 		expect(result).toContain("@superdoc/cli");
 		expect(result).toContain("`packages/cli`");
 		expect(result).toContain("Write for CLI users.");
-		expect(result).toContain(
-			"git diff --stat aaa1111...bbb2222 -- packages/cli packages/core",
-		);
 		expect(result).toContain("direct changes");
 		expect(result).toContain("inherited changes");
 		expect(result).toContain("only when they are observable");

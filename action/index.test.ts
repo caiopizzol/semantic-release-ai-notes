@@ -58,7 +58,6 @@ describe("buildClaudeArgs", () => {
 			model: "claude-haiku-4-5",
 			maxTurns: "15",
 			sysFile: "/tmp/system.txt",
-			prompt: "Generate notes",
 		});
 
 		expect(args).toContain("--bare");
@@ -69,6 +68,23 @@ describe("buildClaudeArgs", () => {
 		const schemaArg = args[schemaIndex + 1];
 		if (!schemaArg) throw new Error("Missing --json-schema value");
 		expect(JSON.parse(schemaArg)).toEqual(releaseNotesSchema);
+	});
+
+	test("gives Claude read-only tools and no permission bypass", () => {
+		const args = buildClaudeArgs({
+			model: "claude-haiku-4-5",
+			maxTurns: "15",
+			sysFile: "/tmp/system.txt",
+		});
+
+		expect(args[args.indexOf("--tools") + 1]).toBe("Read,Glob,Grep");
+		expect(args[args.indexOf("--permission-mode") + 1]).toBe("dontAsk");
+		expect(args[args.indexOf("--disallowedTools") + 1]).toContain(
+			"Read(**/.git/**)",
+		);
+		// An allow rule for Read would open files outside the repository.
+		expect(args).not.toContain("--allowedTools");
+		expect(args).not.toContain("--dangerously-skip-permissions");
 	});
 });
 
@@ -185,6 +201,7 @@ describe("Action scope inputs", () => {
 			style: "concise",
 			scope,
 			packagePath: "packages/cli",
+			evidence: { files: "packages/cli/a.ts | 1 +", patch: "+new" },
 		});
 		const pluginPrompt = buildPrompt({
 			commits: [],
@@ -206,9 +223,7 @@ describe("Action scope inputs", () => {
 
 		expect(actionPrompt).toContain(guidance);
 		expect(pluginPrompt).toContain(guidance);
-		expect(actionPrompt).toContain(
-			"git diff --stat cli-v1.0.0...cli-v1.1.0 -- packages/cli packages/core",
-		);
+		expect(actionPrompt).toContain("packages/cli/a.ts | 1 +");
 	});
 });
 
@@ -289,6 +304,7 @@ describe("Action run", () => {
 						PATH: `${bin}:${process.env.PATH}`,
 						HOME: dir,
 						GITHUB_OUTPUT: output,
+						GH_TOKEN: "release-token",
 					},
 				},
 			);
@@ -323,5 +339,14 @@ describe("Action run", () => {
 		expect(exitCode).toBe(0);
 		expect(output).toContain(renderNotes(structuredNotes));
 		expect(output).toMatch(/generated<<(\S+)\ntrue\n\1/);
+	});
+
+	test("passes the prompt on stdin and keeps the release token from Claude", () => {
+		const { exitCode, log } = runAction(
+			"#!/bin/sh\necho \"token=[$GH_TOKEN]\"\ngrep -F 'feat: first change'\nexit 1\n",
+		);
+
+		expect(exitCode).toBe(0);
+		expect(log).toContain("token=[] - feat: first change");
 	});
 });

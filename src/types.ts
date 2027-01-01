@@ -37,6 +37,13 @@ export interface Release {
 	gitHead: string;
 }
 
+export interface ReleaseEvidence {
+	/** `git diff --stat` output, or the tracked files for a first release */
+	files: string;
+	/** Shortened diff, empty for a first release */
+	patch: string;
+}
+
 export interface VerifyConditionsContext {
 	logger: Logger;
 	env: Record<string, string | undefined>;

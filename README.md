@@ -4,7 +4,7 @@
 
 AI-powered release notes for [semantic-release](https://github.com/semantic-release/semantic-release), using Claude.
 
-Instead of reformatting commit messages, this plugin gives a Claude agent read-only access to your codebase. It explores the actual code changes, understands what was done, and writes release notes a human would write.
+Instead of reformatting commit messages, this plugin gives a Claude agent the release diff and read-only access to your codebase. It explores the actual code changes, understands what was done, and writes release notes a human would write.
 
 ## Install
 
@@ -32,12 +32,18 @@ Set `ANTHROPIC_API_KEY` in your CI environment.
 ## How it works
 
 1. Gets the list of commits since the last release
-2. Runs `git diff --stat` to see which files changed
-3. Reads the most important changed files to understand what was done
+2. Runs `git diff` and passes the changed files and a shortened diff to the agent
+3. The agent reads the most important changed files to understand what was done
 4. Reads `brand.md` (if present) to match your project's voice
 5. Generates clean, grouped release notes
 
 If the AI call fails for any reason, it falls back to basic commit-list notes. A release is never blocked.
+
+### What the agent can access
+
+- It can read files in the repository, and the plugin's agent can also search them. It cannot write files, run commands or fetch URLs.
+- It cannot read files outside the repository, `.git`, `.env*`, `.npmrc` or Google Cloud credential files (`gha-creds-*.json`).
+- Its process receives your Anthropic settings, proxy settings and basic system variables. Other variables, such as `GITHUB_TOKEN` and `NPM_TOKEN`, are not passed on.
 
 ## Configuration
 
