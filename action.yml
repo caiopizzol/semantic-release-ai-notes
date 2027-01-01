@@ -50,7 +50,7 @@ outputs:
     description: 'Generated release notes in markdown'
     value: ${{ steps.generate.outputs.notes }}
   generated:
-    description: 'true when Claude wrote the notes, false when they are the commit-list fallback or there were no commits'
+    description: 'true when Claude wrote the notes, false when they are the commit-list fallback or an unscoped run found no commits'
     value: ${{ steps.generate.outputs.generated }}
 
 runs:
