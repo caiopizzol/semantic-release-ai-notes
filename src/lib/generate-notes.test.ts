@@ -94,6 +94,35 @@ describe("generateNotes", () => {
 		});
 	});
 
+	test("runs the agent without a shell or the job's credentials", async () => {
+		let options: Record<string, unknown> = {};
+		mock.module("@anthropic-ai/claude-agent-sdk", () => ({
+			query: (opts: { options: Record<string, unknown> }) => {
+				options = opts.options;
+				throw new Error("offline");
+			},
+		}));
+
+		const originalToken = process.env.NPM_TOKEN;
+		process.env.NPM_TOKEN = "release-token";
+		try {
+			const { generateNotes } = await import("./generate-notes.js");
+			await generateNotes({}, makeContext());
+		} finally {
+			if (originalToken === undefined) delete process.env.NPM_TOKEN;
+			else process.env.NPM_TOKEN = originalToken;
+		}
+
+		expect(options.tools).toEqual(["Read", "Glob", "Grep"]);
+		expect(options.permissionMode).toBe("dontAsk");
+		expect(options.disallowedTools).toContain("Read(**/.git/**)");
+		// An allow rule for Read would open files outside the repository.
+		expect(options).not.toHaveProperty("allowedTools");
+		expect(options).not.toHaveProperty("allowDangerouslySkipPermissions");
+		expect(options.env).toHaveProperty("PATH");
+		expect(options.env).not.toHaveProperty("NPM_TOKEN");
+	});
+
 	test("falls back on agent error", async () => {
 		mock.module("@anthropic-ai/claude-agent-sdk", () => ({
 			query: () => {

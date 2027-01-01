@@ -3,13 +3,16 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Commit, ReleaseScope } from "../types.js";
 
-function runGit(args: string[], cwd: string): string | null {
+export function runGit(args: string[], cwd: string): string | null {
 	const result = spawnSync("git", args, {
 		cwd,
 		encoding: "utf-8",
 		maxBuffer: 10_000_000,
 	});
-	if (result.status !== 0 || result.error) return null;
+	// Output over maxBuffer is cut off but still useful to callers that shorten it.
+	const overflowed =
+		(result.error as NodeJS.ErrnoException | undefined)?.code === "ENOBUFS";
+	if (!overflowed && (result.status !== 0 || result.error)) return null;
 	return result.stdout.trim();
 }
 

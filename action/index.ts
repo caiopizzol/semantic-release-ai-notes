@@ -5,9 +5,16 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
+	AGENT_DENIED_READS,
+	AGENT_PERMISSION_MODE,
+	AGENT_TOOLS,
+	buildAgentEnv,
+} from "../src/lib/agent-access.js";
+import {
 	describeAgentFailure,
 	describeProcessFailure,
 } from "../src/lib/agent-failure.js";
+import { getReleaseEvidence } from "../src/lib/evidence.js";
 import { generateFallbackNotes } from "../src/lib/fallback.js";
 import {
 	filterCommitsByScope,
@@ -22,7 +29,12 @@ import {
 } from "../src/lib/notes-schema.js";
 import { buildPrompt, SYSTEM_PROMPT } from "../src/lib/prompt.js";
 import { validateScope } from "../src/lib/scope.js";
-import type { Commit, Release, ReleaseScope } from "../src/types.js";
+import type {
+	Commit,
+	Release,
+	ReleaseEvidence,
+	ReleaseScope,
+} from "../src/types.js";
 
 // --- GitHub Actions helpers ---
 
@@ -79,7 +91,10 @@ function detectCurrentTag(): string {
 function getCommits(from: string, to: string, repoRoot: string): Commit[] {
 	const range = from ? `${from}..${to}` : to;
 	try {
-		const log = git(["log", "--format=%H%x1f%s", range], repoRoot);
+		const log = git(
+			["log", "--format=%H%x1f%s", "--end-of-options", range],
+			repoRoot,
+		);
 		if (!log) return [];
 		return log.split("\n").map((line) => {
 			const [hash = "", subject = ""] = line.split("\x1f", 2);
@@ -186,6 +201,7 @@ export function buildActionPrompt({
 	style,
 	scope,
 	packagePath,
+	evidence,
 }: {
 	prevTag: string;
 	curTag: string;
@@ -194,6 +210,7 @@ export function buildActionPrompt({
 	style: "concise" | "detailed";
 	scope?: ReleaseScope;
 	packagePath?: string;
+	evidence?: ReleaseEvidence;
 }): string {
 	return buildPrompt({
 		commits: commitLog ? commitLog.split("\n") : [],
@@ -211,6 +228,7 @@ export function buildActionPrompt({
 		style,
 		scope,
 		packagePath,
+		evidence,
 	});
 }
 
@@ -218,12 +236,10 @@ export function buildClaudeArgs({
 	model,
 	maxTurns,
 	sysFile,
-	prompt,
 }: {
 	model: string;
 	maxTurns: string;
 	sysFile: string;
-	prompt: string;
 }): string[] {
 	return [
 		"-p",
@@ -236,14 +252,17 @@ export function buildClaudeArgs({
 		model,
 		"--max-turns",
 		maxTurns,
-		"--allowedTools",
-		"Read,Glob,Grep,Bash",
+		"--tools",
+		AGENT_TOOLS.join(","),
 		"--disallowedTools",
-		"Write,Edit,NotebookEdit",
+		AGENT_DENIED_READS.join(","),
+		"--permission-mode",
+		AGENT_PERMISSION_MODE,
+		"--setting-sources",
+		"",
+		"--strict-mcp-config",
 		"--append-system-prompt-file",
 		sysFile,
-		"--dangerously-skip-permissions",
-		prompt,
 	];
 }
 
@@ -343,6 +362,12 @@ async function main(): Promise<void> {
 		style: style === "detailed" ? "detailed" : "concise",
 		scope,
 		packagePath,
+		evidence: getReleaseEvidence({
+			from: prevTag,
+			to: curTag,
+			paths: scope?.paths,
+			repoRoot,
+		}),
 	});
 
 	// Write system prompt to temp file
@@ -355,10 +380,12 @@ async function main(): Promise<void> {
 	try {
 		const result = spawnSync(
 			"claude",
-			buildClaudeArgs({ model, maxTurns, sysFile, prompt }),
+			buildClaudeArgs({ model, maxTurns, sysFile }),
 			{
 				encoding: "utf-8",
 				cwd: repoRoot,
+				env: buildAgentEnv(process.env),
+				input: prompt,
 				timeout: 300_000,
 				maxBuffer: 10_000_000,
 			},
