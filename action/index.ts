@@ -4,6 +4,10 @@ import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import {
+	describeAgentFailure,
+	describeProcessFailure,
+} from "../src/lib/agent-failure.js";
 import { generateFallbackNotes } from "../src/lib/fallback.js";
 import {
 	filterCommitsByScope,
@@ -35,6 +39,15 @@ function setOutput(name: string, value: string): void {
 		const delim = `delim_${randomUUID()}`;
 		appendFileSync(file, `${name}<<${delim}\n${value}\n${delim}\n`);
 	}
+}
+
+export function formatWarning(message: string): string {
+	// Unescaped newlines would end the annotation and start a new log line.
+	const escaped = message
+		.replaceAll("%", "%25")
+		.replaceAll("\r", "%0D")
+		.replaceAll("\n", "%0A");
+	return `::warning::${escaped}`;
 }
 
 // --- Git helpers ---
@@ -215,6 +228,8 @@ export function buildClaudeArgs({
 	return [
 		"-p",
 		"--bare",
+		"--output-format",
+		"json",
 		"--json-schema",
 		JSON.stringify(releaseNotesSchema),
 		"--model",
@@ -237,11 +252,16 @@ export function renderClaudeStructuredOutput(stdout: string): string {
 	if (!trimmed) throw new Error("Empty response from Claude");
 
 	const parsed: unknown = JSON.parse(trimmed);
-	if (!validateReleaseNotes(parsed)) {
+	const failure = describeAgentFailure(parsed);
+	if (failure) throw new Error(failure);
+
+	const notes = (parsed as { structured_output?: unknown } | null)
+		?.structured_output;
+	if (!validateReleaseNotes(notes)) {
 		throw new Error("Claude returned invalid structured release notes");
 	}
 
-	return renderNotes(parsed);
+	return renderNotes(notes);
 }
 
 export function renderClaudeStructuredOutputOrFallback(
@@ -297,6 +317,7 @@ async function main(): Promise<void> {
 	if (!commitLog && !scope) {
 		console.log("No commits found.");
 		setOutput("notes", "No notable changes.");
+		setOutput("generated", "false");
 		return;
 	}
 
@@ -329,6 +350,7 @@ async function main(): Promise<void> {
 	writeFileSync(sysFile, SYSTEM_PROMPT);
 
 	let notes = "";
+	let generated = false;
 
 	try {
 		const result = spawnSync(
@@ -342,15 +364,18 @@ async function main(): Promise<void> {
 			},
 		);
 
-		if (result.status !== 0) {
-			throw new Error(result.stderr || `Exit code ${result.status}`);
+		if (result.error || result.status !== 0) {
+			throw new Error(describeProcessFailure(result));
 		}
 
 		notes = renderClaudeStructuredOutput(result.stdout);
+		generated = true;
 
 		console.log("AI release notes generated successfully.");
 	} catch (err) {
-		console.log(`::warning::AI generation failed: ${(err as Error).message}`);
+		console.log(
+			formatWarning(`AI generation failed: ${(err as Error).message}`),
+		);
 		console.log("Falling back to commit-list notes.");
 		notes = scope
 			? generateFallbackNotes(commits, nextRelease, scope)
@@ -358,6 +383,7 @@ async function main(): Promise<void> {
 	}
 
 	setOutput("notes", notes);
+	setOutput("generated", String(generated));
 
 	// Update GitHub release if requested
 	if (updateRelease) {
