@@ -72,6 +72,14 @@ describe("getReleaseEvidence", () => {
 			getReleaseEvidence({ from: "missing", to: "v2", repoRoot: root }),
 		).toBeUndefined();
 	});
+
+	test("does not read a release name as a git option", () => {
+		const before = fs.readdirSync(root);
+		expect(
+			getReleaseEvidence({ from: "--output=x", to: "v2", repoRoot: root }),
+		).toBeUndefined();
+		expect(fs.readdirSync(root)).toEqual(before);
+	});
 });
 
 describe("excerptPatch", () => {

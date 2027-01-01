@@ -51,6 +51,7 @@ export function getReleaseEvidence({
 				"--no-ext-diff",
 				"--no-textconv",
 				format,
+				"--end-of-options",
 				`${from}...${to}`,
 				"--",
 				...paths,

@@ -91,7 +91,10 @@ function detectCurrentTag(): string {
 function getCommits(from: string, to: string, repoRoot: string): Commit[] {
 	const range = from ? `${from}..${to}` : to;
 	try {
-		const log = git(["log", "--format=%H%x1f%s", range], repoRoot);
+		const log = git(
+			["log", "--format=%H%x1f%s", "--end-of-options", range],
+			repoRoot,
+		);
 		if (!log) return [];
 		return log.split("\n").map((line) => {
 			const [hash = "", subject = ""] = line.split("\x1f", 2);

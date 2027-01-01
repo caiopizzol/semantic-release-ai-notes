@@ -103,12 +103,14 @@ describe("generateNotes", () => {
 			},
 		}));
 
+		const originalToken = process.env.NPM_TOKEN;
 		process.env.NPM_TOKEN = "release-token";
 		try {
 			const { generateNotes } = await import("./generate-notes.js");
 			await generateNotes({}, makeContext());
 		} finally {
-			delete process.env.NPM_TOKEN;
+			if (originalToken === undefined) delete process.env.NPM_TOKEN;
+			else process.env.NPM_TOKEN = originalToken;
 		}
 
 		expect(options.tools).toEqual(["Read", "Glob", "Grep"]);

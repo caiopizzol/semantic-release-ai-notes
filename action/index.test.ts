@@ -280,7 +280,7 @@ describe("renderClaudeStructuredOutputOrFallback", () => {
 });
 
 describe("Action run", () => {
-	function runAction(claudeScript: string) {
+	function runAction(claudeScript: string, inputs = {}) {
 		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sr-ai-notes-run-"));
 		try {
 			const bin = path.join(dir, "bin");
@@ -305,6 +305,7 @@ describe("Action run", () => {
 						HOME: dir,
 						GITHUB_OUTPUT: output,
 						GH_TOKEN: "release-token",
+						...inputs,
 					},
 				},
 			);
@@ -312,6 +313,7 @@ describe("Action run", () => {
 				exitCode: result.exitCode,
 				log: result.stdout.toString(),
 				output: fs.readFileSync(output, "utf-8"),
+				files: fs.readdirSync(repo),
 			};
 		} finally {
 			fs.rmSync(dir, { recursive: true, force: true });
@@ -348,5 +350,14 @@ describe("Action run", () => {
 
 		expect(exitCode).toBe(0);
 		expect(log).toContain("token=[] - feat: first change");
+	});
+
+	test("does not read previous-tag as a git option", () => {
+		const { exitCode, files } = runAction("#!/bin/sh\nexit 1\n", {
+			INPUT_PREVIOUS_TAG: "--output=x",
+		});
+
+		expect(exitCode).toBe(0);
+		expect(files).toEqual([".git"]);
 	});
 });
