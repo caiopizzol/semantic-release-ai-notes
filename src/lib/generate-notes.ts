@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { GenerateNotesContext, PluginConfig } from "../types.js";
+import { describeAgentFailure } from "./agent-failure.js";
 import { generateFallbackNotes } from "./fallback.js";
 import {
 	filterCommitsByScope,
@@ -96,6 +97,12 @@ export async function generateNotes(
 
 		for await (const message of agentQuery) {
 			if (message.type === "result") {
+				const failure = describeAgentFailure(message);
+				if (failure) {
+					logger.warn(`Agent failed: ${failure}`);
+					break;
+				}
+
 				if (message.subtype === "success") {
 					if (!validateReleaseNotes(message.structured_output)) {
 						logger.warn("Agent returned invalid structured release notes.");
@@ -112,9 +119,6 @@ export async function generateNotes(
 					cachedNotes = renderNotes(message.structured_output);
 					return cachedNotes;
 				}
-
-				logger.warn(`Agent ended with: ${message.subtype}`);
-				break;
 			}
 		}
 	} catch (error) {

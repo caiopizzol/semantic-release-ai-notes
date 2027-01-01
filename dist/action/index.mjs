@@ -6,6 +6,38 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
+// src/lib/agent-failure.ts
+var MAX_REASON_LENGTH = 500;
+function shorten(value) {
+  const text = value.trim().replace(/\s+/g, " ");
+  return text.length > MAX_REASON_LENGTH ? `${text.slice(0, MAX_REASON_LENGTH)}…` : text;
+}
+function describeAgentFailure(message) {
+  if (!message || typeof message !== "object")
+    return;
+  const { subtype, is_error, result, errors } = message;
+  if (subtype === "success" && is_error !== true)
+    return;
+  const details = [
+    ...Array.isArray(errors) ? errors : [],
+    typeof result === "string" ? result : ""
+  ].filter((entry) => typeof entry === "string" && entry.trim());
+  const kind = typeof subtype === "string" && subtype !== "success" ? subtype : "";
+  return shorten([kind, details.join("; ")].filter(Boolean).join(": ")) || "unknown error";
+}
+function describeProcessFailure(result) {
+  const stdout = result.stdout?.trim() ?? "";
+  let reason;
+  try {
+    reason = describeAgentFailure(JSON.parse(stdout));
+  } catch {
+    reason = shorten(stdout);
+  }
+  const exit = result.error?.message ?? (result.signal ? `Killed by ${result.signal}` : `Exit code ${result.status}`);
+  const details = [reason, shorten(result.stderr ?? "")].filter(Boolean);
+  return [exit, ...details].join(": ");
+}
+
 // src/lib/fallback.ts
 var CONVENTIONAL_PREFIXES = {
   feat: "Features",
@@ -395,6 +427,11 @@ ${delim}
 `);
   }
 }
+function formatWarning(message) {
+  const escaped = message.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll(`
+`, "%0A");
+  return `::warning::${escaped}`;
+}
 function git(args, cwd = process.cwd()) {
   return execFileSync("git", args, {
     cwd,
@@ -525,6 +562,8 @@ function buildClaudeArgs({
   return [
     "-p",
     "--bare",
+    "--output-format",
+    "json",
     "--json-schema",
     JSON.stringify(releaseNotesSchema),
     "--model",
@@ -546,10 +585,14 @@ function renderClaudeStructuredOutput(stdout) {
   if (!trimmed)
     throw new Error("Empty response from Claude");
   const parsed = JSON.parse(trimmed);
-  if (!validateReleaseNotes(parsed)) {
+  const failure = describeAgentFailure(parsed);
+  if (failure)
+    throw new Error(failure);
+  const notes = parsed?.structured_output;
+  if (!validateReleaseNotes(notes)) {
     throw new Error("Claude returned invalid structured release notes");
   }
-  return renderNotes(parsed);
+  return renderNotes(notes);
 }
 function renderClaudeStructuredOutputOrFallback(stdout, commitLog) {
   try {
@@ -590,6 +633,7 @@ async function main() {
   if (!commitLog && !scope) {
     console.log("No commits found.");
     setOutput("notes", "No notable changes.");
+    setOutput("generated", "false");
     return;
   }
   let brandContent = "";
@@ -614,6 +658,7 @@ async function main() {
   const sysFile = join(tmpdir(), `sr-ai-notes-system-${randomUUID()}.txt`);
   writeFileSync(sysFile, SYSTEM_PROMPT);
   let notes = "";
+  let generated = false;
   try {
     const result = spawnSync2("claude", buildClaudeArgs({ model, maxTurns, sysFile, prompt }), {
       encoding: "utf-8",
@@ -621,17 +666,19 @@ async function main() {
       timeout: 300000,
       maxBuffer: 1e7
     });
-    if (result.status !== 0) {
-      throw new Error(result.stderr || `Exit code ${result.status}`);
+    if (result.error || result.status !== 0) {
+      throw new Error(describeProcessFailure(result));
     }
     notes = renderClaudeStructuredOutput(result.stdout);
+    generated = true;
     console.log("AI release notes generated successfully.");
   } catch (err) {
-    console.log(`::warning::AI generation failed: ${err.message}`);
+    console.log(formatWarning(`AI generation failed: ${err.message}`));
     console.log("Falling back to commit-list notes.");
     notes = scope ? generateFallbackNotes(commits, nextRelease, scope) : commitLog;
   }
   setOutput("notes", notes);
+  setOutput("generated", String(generated));
   if (updateRelease) {
     const ghToken = process.env.GH_TOKEN;
     if (!ghToken) {
@@ -664,6 +711,7 @@ export {
   parseScopePaths,
   parseScopePackagePath,
   parseActionScope,
+  formatWarning,
   buildClaudeArgs,
   buildActionPrompt,
   assertFullHistory

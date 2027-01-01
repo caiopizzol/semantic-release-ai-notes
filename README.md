@@ -127,6 +127,8 @@ The GitHub Action accepts the same scope concepts. Pass `scope-paths` as a newli
 
 `scope-package-path` identifies the package directory for prompt context and for resolving the default scope name from its `package.json`. Scope paths and the package path are literal repo-relative files or directories, not globs.
 
+The Action sets two outputs: `notes`, and `generated`, which is `true` only when Claude wrote the notes. The step still passes when it falls back to a commit list, so use `generated` to alert on that. Without a scope, it is also `false` when there were no commits. With a scope, Claude still writes a short dependency-update note in that case.
+
 In monorepos with multiple tag namespaces, pass `previous-tag` explicitly so the comparison starts at the prior release for that package. Without it, the Action auto-detects the nearest repository tag, which may belong to another package.
 
 ## Voice & tone

@@ -125,6 +125,36 @@ describe("generateNotes", () => {
 		expect(result).toContain("add cool feature");
 	});
 
+	test("logs the API error behind a fallback", async () => {
+		mock.module("@anthropic-ai/claude-agent-sdk", () => ({
+			query: () =>
+				(async function* () {
+					yield {
+						type: "result",
+						subtype: "success",
+						is_error: true,
+						result: "Credit balance is too low",
+					};
+				})(),
+		}));
+		const warnings: string[] = [];
+
+		const { generateNotes } = await import("./generate-notes.js");
+		const result = await generateNotes(
+			{},
+			makeContext({
+				logger: {
+					log: () => {},
+					warn: (message) => warnings.push(message),
+					error: () => {},
+				},
+			}),
+		);
+
+		expect(result).toContain("add cool feature");
+		expect(warnings).toEqual(["Agent failed: Credit balance is too low"]);
+	});
+
 	test("falls back on invalid structured output", async () => {
 		mock.module("@anthropic-ai/claude-agent-sdk", () => ({
 			query: () =>

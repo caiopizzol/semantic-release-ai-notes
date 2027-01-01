@@ -49,13 +49,18 @@ outputs:
   notes:
     description: 'Generated release notes in markdown'
     value: ${{ steps.generate.outputs.notes }}
+  generated:
+    description: 'true when Claude wrote the notes, false when they are the commit-list fallback or an unscoped run found no commits'
+    value: ${{ steps.generate.outputs.generated }}
 
 runs:
   using: 'composite'
   steps:
     - name: Install Claude Code
       shell: bash
-      run: npm install -g @anthropic-ai/claude-code@latest
+      # Pinned so a new CLI release cannot change the notes unnoticed. If the
+      # install fails, the next step falls back to commit-list notes.
+      run: npm install -g @anthropic-ai/claude-code@2.1.352 || echo "::warning::Could not install Claude Code."
 
     - name: Generate release notes
       id: generate

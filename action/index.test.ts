@@ -12,6 +12,7 @@ import {
 	assertFullHistory,
 	buildActionPrompt,
 	buildClaudeArgs,
+	formatWarning,
 	parseActionScope,
 	parseScopePackagePath,
 	parseScopePaths,
@@ -33,6 +34,23 @@ const structuredNotes: ReleaseNotes = {
 		},
 	],
 };
+
+function envelope(structured_output: unknown): string {
+	return JSON.stringify({
+		type: "result",
+		subtype: "success",
+		is_error: false,
+		structured_output,
+	});
+}
+
+describe("formatWarning", () => {
+	test("keeps a multi-line message in one annotation", () => {
+		expect(formatWarning("50%\n::error::x\r")).toBe(
+			"::warning::50%25%0A::error::x%0D",
+		);
+	});
+});
 
 describe("buildClaudeArgs", () => {
 	test("keeps bare mode and passes the release notes JSON schema", () => {
@@ -196,7 +214,7 @@ describe("Action scope inputs", () => {
 
 describe("renderClaudeStructuredOutput", () => {
 	test("parses, validates, and renders Claude JSON stdout", () => {
-		expect(renderClaudeStructuredOutput(JSON.stringify(structuredNotes))).toBe(
+		expect(renderClaudeStructuredOutput(envelope(structuredNotes))).toBe(
 			renderNotes(structuredNotes),
 		);
 	});
@@ -207,8 +225,21 @@ describe("renderClaudeStructuredOutput", () => {
 
 	test("rejects invalid structured release notes", () => {
 		expect(() =>
-			renderClaudeStructuredOutput(JSON.stringify({ sections: [] })),
+			renderClaudeStructuredOutput(envelope({ sections: [] })),
 		).toThrow("invalid structured release notes");
+	});
+
+	test("reports the API error Claude returned", () => {
+		expect(() =>
+			renderClaudeStructuredOutput(
+				JSON.stringify({
+					type: "result",
+					subtype: "success",
+					is_error: true,
+					result: "Credit balance is too low",
+				}),
+			),
+		).toThrow("Credit balance is too low");
 	});
 });
 
@@ -226,9 +257,71 @@ describe("renderClaudeStructuredOutputOrFallback", () => {
 
 		expect(
 			renderClaudeStructuredOutputOrFallback(
-				JSON.stringify({ sections: [{ heading: "Notes", items: [] }] }),
+				envelope({ sections: [{ heading: "Notes", items: [] }] }),
 				commitLog,
 			),
 		).toBe(commitLog);
+	});
+});
+
+describe("Action run", () => {
+	function runAction(claudeScript: string) {
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sr-ai-notes-run-"));
+		try {
+			const bin = path.join(dir, "bin");
+			const repo = path.join(dir, "repo");
+			const output = path.join(dir, "output");
+			fs.mkdirSync(bin);
+			fs.mkdirSync(repo);
+			fs.writeFileSync(path.join(bin, "claude"), claudeScript, { mode: 0o755 });
+			const git = (...args: string[]) =>
+				Bun.spawnSync(["git", ...args], { cwd: repo });
+			git("init", "-b", "main");
+			git("config", "user.email", "test@example.com");
+			git("config", "user.name", "Test User");
+			git("commit", "--allow-empty", "-m", "feat: first change");
+
+			const result = Bun.spawnSync(
+				[process.execPath, path.join(import.meta.dir, "index.ts")],
+				{
+					cwd: repo,
+					env: {
+						PATH: `${bin}:${process.env.PATH}`,
+						HOME: dir,
+						GITHUB_OUTPUT: output,
+					},
+				},
+			);
+			return {
+				exitCode: result.exitCode,
+				log: result.stdout.toString(),
+				output: fs.readFileSync(output, "utf-8"),
+			};
+		} finally {
+			fs.rmSync(dir, { recursive: true, force: true });
+		}
+	}
+
+	test("passes with fallback notes and logs the reason from stdout", () => {
+		const { exitCode, log, output } = runAction(
+			"#!/bin/sh\necho 'Credit balance is too low'\nexit 1\n",
+		);
+
+		expect(exitCode).toBe(0);
+		expect(log).toContain(
+			"::warning::AI generation failed: Exit code 1: Credit balance is too low",
+		);
+		expect(output).toContain("feat: first change");
+		expect(output).toMatch(/generated<<(\S+)\nfalse\n\1/);
+	});
+
+	test("marks notes written by Claude as generated", () => {
+		const { exitCode, output } = runAction(
+			`#!/bin/sh\ncat <<'JSON'\n${envelope(structuredNotes)}\nJSON\n`,
+		);
+
+		expect(exitCode).toBe(0);
+		expect(output).toContain(renderNotes(structuredNotes));
+		expect(output).toMatch(/generated<<(\S+)\ntrue\n\1/);
 	});
 });
