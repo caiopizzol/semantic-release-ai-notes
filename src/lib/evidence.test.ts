@@ -83,6 +83,14 @@ describe("excerptPatch", () => {
 		expect(excerpt.length).toBeLessThan(5_000);
 	});
 
+	test("does not cut an emoji in half", () => {
+		for (const prefix of ["", "x"]) {
+			const excerpt = excerptPatch(`${prefix}${"😀".repeat(5_000)}`);
+			expect(excerpt).toContain("[truncated]");
+			expect(Buffer.from(excerpt).toString()).toBe(excerpt);
+		}
+	});
+
 	test("caps the whole excerpt", () => {
 		const file = `diff --git a/f b/f\n${"+x\n".repeat(1_000)}`;
 		expect(excerptPatch(file.repeat(100)).length).toBeLessThan(41_000);

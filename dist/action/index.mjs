@@ -144,8 +144,11 @@ var MAX_FILES_LENGTH = 1e4;
 var MAX_PATCH_LENGTH = 40000;
 var MAX_FILE_PATCH_LENGTH = 4000;
 function truncate(text, limit) {
-  return text.length > limit ? `${text.slice(0, limit)}
-[truncated]` : text;
+  if (text.length <= limit)
+    return text;
+  const kept = text.slice(0, limit).replace(/[\uD800-\uDBFF]$/, "");
+  return `${kept}
+[truncated]`;
 }
 function excerptPatch(patch) {
   const files = patch.split(/^(?=diff --git )/m).map((file) => truncate(file.trimEnd(), MAX_FILE_PATCH_LENGTH));

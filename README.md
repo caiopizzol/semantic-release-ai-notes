@@ -42,7 +42,7 @@ If the AI call fails for any reason, it falls back to basic commit-list notes. A
 ### What the agent can access
 
 - It can read files in the repository, and the plugin's agent can also search them. It cannot write files, run commands or fetch URLs.
-- It cannot read files outside the repository, `.git`, `.env*`, `.npmrc` or Google Cloud credential files (`gha-creds-*.json`).
+- It cannot read files outside the repository, `.git`, `.env*`, `.npmrc` or Google Cloud credential files (`gha-creds-*.json`). If you commit such a file, the release diff can still include its changes.
 - Its process receives your Anthropic settings, proxy settings and basic system variables. Other variables, such as `GITHUB_TOKEN` and `NPM_TOKEN`, are not passed on.
 
 ## Configuration

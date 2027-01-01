@@ -6,7 +6,10 @@ const MAX_PATCH_LENGTH = 40_000;
 const MAX_FILE_PATCH_LENGTH = 4_000;
 
 function truncate(text: string, limit: number): string {
-	return text.length > limit ? `${text.slice(0, limit)}\n[truncated]` : text;
+	if (text.length <= limit) return text;
+	// Half of a surrogate pair at the cut would make the API request invalid.
+	const kept = text.slice(0, limit).replace(/[\uD800-\uDBFF]$/, "");
+	return `${kept}\n[truncated]`;
 }
 
 /** Cap each file first, so one large file cannot hide the others. */
