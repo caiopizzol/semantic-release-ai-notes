@@ -111,7 +111,7 @@ The GitHub Action accepts the same scope concepts. Pass `scope-paths` as a newli
   with:
     fetch-depth: 0 # scoped runs need full history; a shallow clone fails with an error
 
-- uses: caiopizzol/semantic-release-ai-notes@v1
+- uses: caiopizzol/semantic-release-ai-notes@v0.4.0
   with:
     anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
     previous-tag: cli-v1.4.0
